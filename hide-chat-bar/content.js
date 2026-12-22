@@ -1527,7 +1527,6 @@
 
   function responseActionAt(x, y) {
     if (!barElement) return null;
-    const barRect = barElement.getBoundingClientRect();
     const stack = document.elementsFromPoint(x, y);
     for (const el of stack) {
       if (!(el instanceof Element)) continue;
@@ -1535,10 +1534,7 @@
       if (!control) continue;
       const rect = control.getBoundingClientRect();
       const underPointer = x >= rect.left - 4 && x <= rect.right + 4 && y >= rect.top - 4 && y <= rect.bottom + 4;
-      if (!underPointer) continue;
-      const overlapsX = rect.left < barRect.right + 48 && rect.right > barRect.left - 48;
-      const nearBar = rect.bottom > barRect.top - 96 && rect.top < barRect.bottom - 4;
-      if (overlapsX && nearBar) return control;
+      if (underPointer) return control;
     }
     return null;
   }
@@ -1863,14 +1859,15 @@
     window.addEventListener('pointermove', (e) => {
       if (!barIsDocked() || revealMode() !== 'hover') return;
       const overAction = !!responseActionAt(e.clientX, e.clientY);
-      if (barCoversNaturally()) {
-        setHoverRevealed(pointerNearRevealedBar(e) || pointerInBottomEdge(e) || overAction);
+      // Response controls sit in the conversation above the bar. Never let
+      // the hover reveal cover Copy, thumbs, redo, or their nearby popups:
+      // the control under the pointer must remain the one receiving clicks.
+      if (overAction) {
+        setHoverRevealed(false, true);
         return;
       }
-      // Hidden and pointing at Copy / thumbs / redo: leave the bar hidden so
-      // the click lands on that button.
-      if (overAction) {
-        setHoverRevealed(false);
+      if (barCoversNaturally()) {
+        setHoverRevealed(pointerNearRevealedBar(e) || pointerInBottomEdge(e) || overAction);
         return;
       }
       setHoverRevealed(pointerInBottomEdge(e) || pointerOverBarBox(e));

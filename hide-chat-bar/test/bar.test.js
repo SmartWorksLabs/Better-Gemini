@@ -12,18 +12,32 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'content.css'), 'utf8');
 // A chat list above a chat bar docked at the bottom, like an open chat.
 const PAGE = `<!doctype html><html><head><style>${css}
 body{margin:0;height:100vh;display:flex;flex-direction:column}
-#chat{flex:1;overflow:auto}
+#chat{flex:1;overflow:auto;position:relative}
+#copy{position:absolute;right:30%;bottom:90px;width:40px;height:36px}
+#copy-bottom{position:fixed;left:50%;bottom:8px;width:40px;height:36px;transform:translateX(-50%)}
 .input-area-container{height:80px;margin:0 auto 20px;width:600px}
 </style></head><body>
-<div id="chat"><p>hello</p></div>
+<div id="chat"><p>hello</p><button id="copy" onclick="window.copyClicked=true">copy</button></div>
+<button id="copy-bottom" onclick="window.bottomCopyClicked=true">copy bottom</button>
 <input-container><div class="input-area-container"><div contenteditable="true"></div></div></input-container>
 </body></html>`;
 
 const CHROME_STUB = `
   const store = {};
+  const storageListeners = [];
   window.chrome = { runtime: { id: 'test', lastError: null }, storage: {
-    sync: { get(keys, cb) { setTimeout(() => cb({ ...store }), 0); }, set(obj) { Object.assign(store, obj); } },
-    onChanged: { addListener() {} } } };
+    sync: {
+      get(keys, cb) { setTimeout(() => cb({ ...store }), 0); },
+      set(obj) {
+        const changes = {};
+        for (const [key, value] of Object.entries(obj)) {
+          changes[key] = { oldValue: store[key], newValue: value };
+          store[key] = value;
+        }
+        setTimeout(() => storageListeners.forEach((listener) => listener(changes, 'sync')), 0);
+      }
+    },
+    onChanged: { addListener(listener) { storageListeners.push(listener); } } } };
 `;
 
 let failures = 0;
@@ -81,6 +95,42 @@ async function step(name, fn) {
     assert.strictEqual(info.text, 'hi');
     assert.strictEqual(info.draft, true);
     assert.strictEqual(info.opacity, '1');
+  });
+
+  await step('hover reveal leaves response controls clickable', async () => {
+    await page.evaluate(() => {
+      document.querySelector('[contenteditable]').textContent = '';
+      chrome.storage.sync.set({ revealMode: 'hover' });
+    });
+    await page.waitForTimeout(300);
+
+    await page.evaluate(() => document.querySelector('[contenteditable]').blur());
+    await page.locator('#copy-bottom').hover();
+    await page.waitForTimeout(300);
+    const bottomControlOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(bottomControlOpacity, '0', 'hovering a response control in the bottom reveal strip leaves the bar hidden');
+    await page.locator('#copy-bottom').click();
+    assert.strictEqual(await page.evaluate(() => window.bottomCopyClicked === true), true);
+
+    const barPoint = await page.locator('.input-area-container').evaluate((bar) => {
+      const rect = bar.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(barPoint.x, barPoint.y);
+    await page.waitForTimeout(300);
+    const revealedOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(revealedOpacity, '1');
+
+    await page.click('#copy');
+    await page.waitForTimeout(300);
+    const info = await page.evaluate(() => ({
+      clicked: window.copyClicked === true,
+      opacity: getComputedStyle(document.querySelector('.input-area-container')).opacity
+    }));
+    assert.strictEqual(info.clicked, true);
+    assert.strictEqual(info.opacity, '0');
   });
 
   await step('the new-chat screen is left alone, and chats are hidden again', async () => {
