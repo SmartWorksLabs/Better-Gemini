@@ -13,12 +13,14 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'content.css'), 'utf8');
 const PAGE = `<!doctype html><html><head><style>${css}
 body{margin:0;height:100vh;display:flex;flex-direction:column}
 #chat{flex:1;overflow:auto;position:relative}
-#copy{position:absolute;right:30%;bottom:90px;width:40px;height:36px}
+#copy{position:absolute;right:30%;bottom:10px;width:40px;height:36px}
 #copy-bottom{position:fixed;left:50%;bottom:8px;width:40px;height:36px;transform:translateX(-50%)}
+#copy-bottom-right{position:fixed;left:calc(50% + 30px);bottom:8px;width:40px;height:36px}
 .input-area-container{height:80px;margin:0 auto 20px;width:600px}
 </style></head><body>
 <div id="chat"><p>hello</p><button id="copy" onclick="window.copyClicked=true">copy</button></div>
 <button id="copy-bottom" onclick="window.bottomCopyClicked=true">copy bottom</button>
+<button id="copy-bottom-right">copy next</button>
 <input-container><div class="input-area-container"><div contenteditable="true"></div></div></input-container>
 </body></html>`;
 
@@ -80,7 +82,6 @@ async function step(name, fn) {
       return { exists: Boolean(host), size: host && host.getBoundingClientRect().width };
     });
     assert.ok(info.exists, 'button host exists');
-    assert.ok(!contentJs.includes('showUsage') && !contentJs.includes('showTimelines'), 'no usage or versions toggles');
   });
 
   await step('typing anywhere goes into the chat box and shows the bar', async () => {
@@ -113,6 +114,17 @@ async function step(name, fn) {
     await page.locator('#copy-bottom').click();
     assert.strictEqual(await page.evaluate(() => window.bottomCopyClicked === true), true);
 
+    const gap = await page.evaluate(() => {
+      const left = document.querySelector('#copy-bottom').getBoundingClientRect();
+      const right = document.querySelector('#copy-bottom-right').getBoundingClientRect();
+      return { x: (left.right + right.left) / 2, y: left.top + left.height / 2 };
+    });
+    await page.mouse.move(gap.x, gap.y, { steps: 10 });
+    await page.waitForTimeout(300);
+    const gapOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(gapOpacity, '0', 'the bar stays hidden while crossing the gap between nearby response controls');
+
     const barPoint = await page.locator('.input-area-container').evaluate((bar) => {
       const rect = bar.getBoundingClientRect();
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -123,6 +135,32 @@ async function step(name, fn) {
       getComputedStyle(document.querySelector('.input-area-container')).opacity);
     assert.strictEqual(revealedOpacity, '1');
 
+    const overlap = await page.evaluate(() => {
+      const button = document.querySelector('#copy-bottom');
+      const buttonRect = button.getBoundingClientRect();
+      const barRect = document.querySelector('.input-area-container').getBoundingClientRect();
+      const x = buttonRect.left + buttonRect.width / 2;
+      const y = Math.max(buttonRect.top, barRect.top) + 2;
+      const hit = document.elementFromPoint(x, y);
+      const overlaps = buttonRect.top < barRect.bottom && buttonRect.bottom > barRect.top;
+      return {
+        overlaps,
+        buttonOnTop: !overlaps || Boolean(hit && hit.closest('#copy-bottom'))
+      };
+    });
+    assert.strictEqual(overlap.buttonOnTop, true, 'response controls remain above the bar whenever their rectangles intersect');
+
+    const composerClearOfChatAction = await page.evaluate(() => {
+      const action = document.querySelector('#copy').getBoundingClientRect();
+      const bar = document.querySelector('.input-area-container').getBoundingClientRect();
+      return action.bottom <= bar.top || action.top >= bar.bottom;
+    });
+    assert.strictEqual(composerClearOfChatAction, true, 'the revealed bar stays below response controls in the conversation');
+
+    await page.evaluate(() => { window.bottomCopyClicked = false; });
+    await page.locator('#copy-bottom').click();
+    assert.strictEqual(await page.evaluate(() => window.bottomCopyClicked === true), true);
+
     await page.click('#copy');
     await page.waitForTimeout(300);
     const info = await page.evaluate(() => ({
@@ -131,6 +169,15 @@ async function step(name, fn) {
     }));
     assert.strictEqual(info.clicked, true);
     assert.strictEqual(info.opacity, '0');
+    await page.waitForTimeout(700);
+    const restoredStyles = await page.evaluate(() => {
+      const button = document.querySelector('#copy-bottom');
+      return {
+        position: button.style.getPropertyValue('position'),
+        zIndex: button.style.getPropertyValue('z-index')
+      };
+    });
+    assert.deepStrictEqual(restoredStyles, { position: '', zIndex: '' });
   });
 
   await step('the new-chat screen is left alone, and chats are hidden again', async () => {

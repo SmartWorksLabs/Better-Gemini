@@ -1,10 +1,10 @@
-"""Generate an extension's icons and its Chrome Web Store icon from its logo.
+"""Generate Hide Chat Bar's icons and Chrome Web Store icon from its logo.
 
-Run from the repo root with the extension's folder:
-    python3 scripts/generate_icons.py hide-chat-bar
+Run from the repository root:
+    python3 scripts/generate_icons.py
 
-<folder>/icons/logo.png -> <folder>/icons/icon{size}.png
-                        -> <folder>/store/store-icon.png
+hide-chat-bar/icons/logo-updated.png -> hide-chat-bar/icons/icon{size}.png
+                                     -> hide-chat-bar/store/store-icon.png
 
 A logo with a transparent background is used as a shape: the installed icons
 are the shape alone, and the store icon draws it in white on a blue tile.
@@ -101,10 +101,10 @@ def picture_icons(source, folder):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        sys.exit('usage: python3 scripts/generate_icons.py <extension folder>')
-    folder = sys.argv[1]
-    source = Image.open(os.path.join(folder, 'icons', 'logo.png')).convert('RGBA')
+    if len(sys.argv) != 1:
+        sys.exit('usage: python3 scripts/generate_icons.py')
+    folder = 'hide-chat-bar'
+    source = Image.open(os.path.join(folder, 'icons', 'logo-updated.png')).convert('RGBA')
     os.makedirs(os.path.join(folder, 'store'), exist_ok=True)
     if not has_transparency(source):
         picture_icons(source, folder)

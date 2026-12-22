@@ -160,16 +160,13 @@
   }
 
   // Decides whether the element hit at (px, py) is something the pill should
-  // not cover: buttons, logos, other extensions' widgets. Big layout pieces
+  // not cover: buttons, logos, and other page widgets. Big layout pieces
   // (side rails, top bars, the page itself) are not obstacles; the items
   // inside them are. Returns { rect, content } for obstacles, or null.
   // content: true when the hit is scrolling chat text - prefer stacking under
   // rather than sitting beside it.
   function asObstacle(el, px, py, viewport) {
     if (el === document.documentElement || el === document.body) return null;
-    // The Usage Tracker for Gemini line sits under the bar and moves with it.
-    if (el.closest('#gemini-usage-footer')) return null;
-
     // Our own settings host (shadow root) - use the visible widget size.
     if (el === hostElement && pillElement) {
       return { rect: pillElement.getBoundingClientRect(), content: false };
@@ -1416,6 +1413,7 @@
     }
 
     if (barElement) {
+      restoreAllResponseActions();
       barElement.classList.remove('hcb-bar', 'hcb-revealed');
       barResizeObserver.unobserve(barElement);
     }
@@ -1459,6 +1457,7 @@
       const docked = height > 0 && height < window.innerHeight * 0.55 &&
         top > window.innerHeight * 0.35 && distance >= -40 && distance <= 140;
       document.body.classList.toggle('hcb-docked', docked);
+      if (!docked) restoreAllResponseActions();
       void bar.offsetHeight;
     } finally {
       document.body.classList.remove('hcb-measuring');
@@ -1509,7 +1508,7 @@
   // Copy, thumbs up/down, and redo sit under the floating bar. They are small
   // controls in the conversation column, not the bar's own send button.
   function responseControl(el) {
-    for (let node = el; node && node !== document.body; node = node.parentElement) {
+    for (let node = el; node && node !== document.body; node = nodeParent(node)) {
       if (node === barElement) return null;
       if (barElement && barElement.contains(node)) return null;
       if (hostElement && (node === hostElement || hostElement.contains(node))) return null;
@@ -1537,6 +1536,127 @@
       if (underPointer) return control;
     }
     return null;
+  }
+
+  const RESPONSE_ACTION_PROBE_OFFSETS = [-16, 0, 16];
+  const RESPONSE_ACTION_BOUNDARY = 20;
+  function responseActionNear(x, y) {
+    for (const dy of RESPONSE_ACTION_PROBE_OFFSETS) {
+      for (const dx of RESPONSE_ACTION_PROBE_OFFSETS) {
+        const control = responseActionAt(x + dx, y + dy);
+        if (!control) continue;
+        const rect = control.getBoundingClientRect();
+        const nearControl = x >= rect.left - RESPONSE_ACTION_BOUNDARY &&
+          x <= rect.right + RESPONSE_ACTION_BOUNDARY &&
+          y >= rect.top - RESPONSE_ACTION_BOUNDARY &&
+          y <= rect.bottom + RESPONSE_ACTION_BOUNDARY;
+        if (nearControl) {
+          if (barElement && (barCoversNaturally() || marginIsGliding(barElement)) &&
+              rectanglesOverlap(rect, barElement.getBoundingClientRect())) {
+            raiseResponseAction(control);
+          }
+          return control;
+        }
+      }
+    }
+    return null;
+  }
+
+  const responseActionLayers = new Map();
+  function rectanglesOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  // Keep intersecting controls above the composer during its margin glide.
+  function raiseResponseAction(control) {
+    if (!responseActionLayers.has(control)) {
+      const positionRaised = getComputedStyle(control).position === 'static';
+      responseActionLayers.set(control, {
+        positionRaised,
+        position: control.style.getPropertyValue('position'),
+        positionPriority: control.style.getPropertyPriority('position'),
+        zIndex: control.style.getPropertyValue('z-index'),
+        zIndexPriority: control.style.getPropertyPriority('z-index')
+      });
+    }
+    const original = responseActionLayers.get(control);
+    if (original.positionRaised &&
+        (control.style.getPropertyValue('position') !== 'relative' ||
+         control.style.getPropertyPriority('position') !== 'important')) {
+      control.style.setProperty('position', 'relative', 'important');
+    }
+    if (control.style.getPropertyValue('z-index') !== '4' ||
+        control.style.getPropertyPriority('z-index') !== 'important') {
+      control.style.setProperty('z-index', '4', 'important');
+    }
+  }
+
+  function restoreResponseAction(control) {
+    const original = responseActionLayers.get(control);
+    if (!original) return;
+    if (original.positionRaised && control.style.getPropertyValue('position') === 'relative' &&
+        control.style.getPropertyPriority('position') === 'important') {
+      if (original.position) control.style.setProperty('position', original.position, original.positionPriority);
+      else control.style.removeProperty('position');
+    }
+    if (control.style.getPropertyValue('z-index') === '4' &&
+        control.style.getPropertyPriority('z-index') === 'important') {
+      if (original.zIndex) control.style.setProperty('z-index', original.zIndex, original.zIndexPriority);
+      else control.style.removeProperty('z-index');
+    }
+    responseActionLayers.delete(control);
+  }
+
+  function restoreAllResponseActions() {
+    for (const control of responseActionLayers.keys()) restoreResponseAction(control);
+  }
+
+  function protectResponseActionsInRect(barRect) {
+    const xs = samplePoints(barRect.left, barRect.width);
+    const ys = samplePoints(barRect.top, barRect.height);
+    for (const y of ys) {
+      for (const x of xs) {
+        for (const el of document.elementsFromPoint(x, y)) {
+          if (!(el instanceof Element)) continue;
+          const control = responseControl(el);
+          if (!control) continue;
+          if (rectanglesOverlap(control.getBoundingClientRect(), barRect)) raiseResponseAction(control);
+          break;
+        }
+      }
+    }
+  }
+
+  function protectResponseActionsUnderBar() {
+    if (!barElement || !barIsDocked()) {
+      restoreAllResponseActions();
+      return;
+    }
+    const sliding = marginIsGliding(barElement);
+    if (!barCoversNaturally() && !sliding) {
+      restoreAllResponseActions();
+      return;
+    }
+    const barRect = barElement.getBoundingClientRect();
+    protectResponseActionsInRect(barRect);
+    for (const control of responseActionLayers.keys()) {
+      if (!control.isConnected || (!sliding && !rectanglesOverlap(control.getBoundingClientRect(), barRect))) {
+        restoreResponseAction(control);
+      }
+    }
+  }
+
+  let responseActionLayerTimer = null;
+  function scheduleResponseActionProtection() {
+    if (responseActionLayerTimer) return;
+    const update = () => {
+      responseActionLayerTimer = null;
+      protectResponseActionsUnderBar();
+      if (barElement && marginIsGliding(barElement)) {
+        responseActionLayerTimer = setTimeout(update, 80);
+      }
+    };
+    update();
   }
 
   // Once the bar is open, keep it open while the pointer is on it or on the
@@ -1824,10 +1944,13 @@
         revealHoldTimer = null;
       }
       if (!revealed) {
+        const rect = barElement.getBoundingClientRect();
+        protectResponseActionsInRect(rect);
         markSliding(0);
         armBottomFollow();
         barElement.classList.add('hcb-revealed');
         followBottom(0);
+        scheduleResponseActionProtection();
       }
       return;
     }
@@ -1842,6 +1965,7 @@
       armBottomFollow();
       barElement.classList.remove('hcb-revealed');
       followBottom(hideFollowDelay());
+      scheduleResponseActionProtection();
       return;
     }
     const delay = settings.hideDelayEnabled ? clampDelayMs(settings.hideDelayMs) : 0;
@@ -1852,13 +1976,14 @@
       armBottomFollow();
       barElement.classList.remove('hcb-revealed');
       followBottom(hideFollowDelay());
+      scheduleResponseActionProtection();
     }, delay);
   }
 
   function watchHoverReveal() {
     window.addEventListener('pointermove', (e) => {
       if (!barIsDocked() || revealMode() !== 'hover') return;
-      const overAction = !!responseActionAt(e.clientX, e.clientY);
+      const overAction = !!responseActionNear(e.clientX, e.clientY);
       // Response controls sit in the conversation above the bar. Never let
       // the hover reveal cover Copy, thumbs, redo, or their nearby popups:
       // the control under the pointer must remain the one receiving clicks.

@@ -2,8 +2,6 @@
 
 Hides [Gemini](https://gemini.google.com)'s chat input bar until you need it, and gives its space back to the conversation. A **Hide Chat Bar** button on the page is where you change how that works. This extension is not made by Google and is not affiliated with Google.
 
-For usage limits and message versions, see the companion extensions [Usage Tracker for Gemini](../usage/) and [Message Versions for Gemini](../versions/).
-
 ## Features
 
 - **Hidden until you need it**: The chat bar fades and gives its space back to the conversation. It is fully invisible by default. The new-chat screen is left as is
@@ -32,7 +30,7 @@ Settings are stored in `chrome.storage.sync`: `corner`, `hiddenOpacity`, `reveal
 ├── content.js         # Chat bar, settings button and menu, type anywhere
 ├── content.css        # Hidden and revealed bar
 ├── popup.html/.css    # Toolbar icon explanation
-├── icons/             # logo.png and the generated icon{16,32,48,128}.png
+├── icons/             # logo-updated.png and the generated icon{16,32,48,128}.png
 ├── store/             # Listing images (not packaged)
 ├── test/bar.test.js
 └── PRIVACY.md
@@ -72,3 +70,5 @@ The extension only runs on gemini.google.com, where it hides and reveals the cha
 
 - Store icon: `store/store-icon.png`
 - Screenshots: `store/screenshot-1.png` and `store/screenshot-2.png` (screenshot 2 shows an older settings menu)
+
+The toolbar icons and store icon are generated from `icons/logo-updated.png`.
