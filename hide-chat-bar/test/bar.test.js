@@ -135,6 +135,22 @@ async function step(name, fn) {
       getComputedStyle(document.querySelector('.input-area-container')).opacity);
     assert.strictEqual(revealedOpacity, '1');
 
+    const aboveBar = await page.locator('.input-area-container').evaluate((bar) => {
+      const rect = bar.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top - 10 };
+    });
+    await page.mouse.move(aboveBar.x, aboveBar.y);
+    await page.waitForTimeout(100);
+    const aboveBarOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(aboveBarOpacity, '1', 'the narrow area above the bar keeps it revealed');
+
+    await page.mouse.move(gap.x, gap.y);
+    await page.waitForTimeout(100);
+    const gapWhileRevealedOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(gapWhileRevealedOpacity, '1', 'the gap between response controls also keeps it revealed');
+
     const overlap = await page.evaluate(() => {
       const button = document.querySelector('#copy-bottom');
       const buttonRect = button.getBoundingClientRect();
@@ -160,6 +176,15 @@ async function step(name, fn) {
     await page.evaluate(() => { window.bottomCopyClicked = false; });
     await page.locator('#copy-bottom').click();
     assert.strictEqual(await page.evaluate(() => window.bottomCopyClicked === true), true);
+    const afterButtonClickOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(afterButtonClickOpacity, '1', 'moving to and clicking a response control does not hide the bar');
+
+    await page.locator('#chat p').hover();
+    await page.waitForTimeout(300);
+    const outsideOpacity = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.input-area-container')).opacity);
+    assert.strictEqual(outsideOpacity, '0', 'moving away from the bar and response controls hides it');
 
     await page.click('#copy');
     await page.waitForTimeout(300);

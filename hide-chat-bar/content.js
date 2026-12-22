@@ -1984,15 +1984,13 @@
     window.addEventListener('pointermove', (e) => {
       if (!barIsDocked() || revealMode() !== 'hover') return;
       const overAction = !!responseActionNear(e.clientX, e.clientY);
-      // Response controls sit in the conversation above the bar. Never let
-      // the hover reveal cover Copy, thumbs, redo, or their nearby popups:
-      // the control under the pointer must remain the one receiving clicks.
+      // Keep an already-open bar revealed while crossing to response controls.
       if (overAction) {
-        setHoverRevealed(false, true);
+        if (barCoversNaturally()) setHoverRevealed(true);
         return;
       }
       if (barCoversNaturally()) {
-        setHoverRevealed(pointerNearRevealedBar(e) || pointerInBottomEdge(e) || overAction);
+        setHoverRevealed(pointerNearRevealedBar(e) || pointerInBottomEdge(e));
         return;
       }
       setHoverRevealed(pointerInBottomEdge(e) || pointerOverBarBox(e));
